@@ -64,6 +64,15 @@ def _put_model_and_data_safe(
     return m_warp, d_warp
 
 
+def _quat_to_mat(quats: np.ndarray) -> np.ndarray:
+    import mujoco
+
+    mats = np.zeros((len(quats), 9))
+    for mat, quat in zip(mats, quats):
+        mujoco.mju_quat2Mat(mat, quat)
+    return mats.reshape(-1, 3, 3).astype(np.float32)
+
+
 class WarpReplayRuntime:
     """Owns persistent MuJoCo-Warp model/data for a single replay world."""
 
@@ -111,6 +120,16 @@ class WarpReplayRuntime:
             if field.size:
                 expanded = np.repeat(field.numpy(), nworld, axis=0)
                 setattr(self.m_warp, name, wp.array(expanded, dtype=field.dtype))
+        # MJWarp treats geoms welded to the world body (and not under a mocap
+        # body) as static: put_data sets their geom_xpos / geom_xmat once and
+        # kinematics skips them. Fixed bodies moved by a randomizer through
+        # body_pos / body_quat are re-posed in _sync_static_geoms.
+        static_body = (mjm.body_weldid == 0) & (mjm.body_mocapid[mjm.body_rootid] == -1)
+        self._static_bodies = np.flatnonzero(static_body)
+        self._static_geoms = np.flatnonzero(static_body[mjm.geom_bodyid])
+        self._static_geom_pos = np.asarray(mjm.geom_pos[self._static_geoms], dtype=np.float32)
+        self._static_geom_mat = _quat_to_mat(mjm.geom_quat[self._static_geoms])
+        self._static_body_pose: np.ndarray | None = None
         self._step_graphs: dict[int, object] = {}
         self._closed = False
 
@@ -155,6 +174,7 @@ class WarpReplayRuntime:
         ``per_world`` maps a field name to a ``(nworld, ...)`` array holding one
         value per world; other fields broadcast the MuJoCo model's value.
         """
+        synced = {}
         for name in PER_EPISODE_MODEL_FIELDS:
             target = getattr(self.m_warp, name)
             if not target.size:
@@ -162,7 +182,37 @@ class WarpReplayRuntime:
             values = None if per_world is None else per_world.get(name)
             if values is None:
                 values = np.repeat(np.asarray(getattr(self.mjm, name))[None], self.nworld, axis=0)
-            self._copy_field(target, np.ascontiguousarray(values, dtype=np.float32), dtype=target.dtype)
+            synced[name] = np.ascontiguousarray(values, dtype=np.float32)
+            self._copy_field(target, synced[name], dtype=target.dtype)
+        self._sync_static_geoms(synced["body_pos"], synced["body_quat"])
+
+    def _sync_static_geoms(self, body_pos: np.ndarray, body_quat: np.ndarray) -> None:
+        """Re-pose static geoms in every world when their bodies have moved.
+
+        MJWarp never updates static geoms after put_data, so without this a
+        fixed body moved after the runtime was built (``fixed_body=True``
+        randomization) keeps rendering, and colliding, at its old pose.
+        """
+        pose = np.concatenate(
+            [body_pos[:, self._static_bodies], body_quat[:, self._static_bodies]], axis=-1
+        )
+        if self._static_body_pose is not None and np.array_equal(pose, self._static_body_pose):
+            return
+        self._static_body_pose = pose
+        if not self._static_geoms.size:
+            return
+        # Kinematics poses every body, static ones included, from the per-world
+        # body_pos / body_quat just synced; only the static geoms are skipped.
+        self._mjw.kinematics(self.m_warp, self.d_warp)
+        body = self.mjm.geom_bodyid[self._static_geoms]
+        xpos = self.d_warp.xpos.numpy()[:, body]
+        xmat = self.d_warp.xmat.numpy()[:, body]
+        geom_xpos = self.d_warp.geom_xpos.numpy()
+        geom_xmat = self.d_warp.geom_xmat.numpy()
+        geom_xpos[:, self._static_geoms] = xpos + np.einsum("wgij,gj->wgi", xmat, self._static_geom_pos)
+        geom_xmat[:, self._static_geoms] = xmat @ self._static_geom_mat
+        self._copy_field(self.d_warp.geom_xpos, geom_xpos, dtype=self._wp.vec3)
+        self._copy_field(self.d_warp.geom_xmat, geom_xmat, dtype=self._wp.mat33)
 
     def sync_from_mujoco(self) -> None:
         """Copy the current MuJoCo state into the persistent Warp data."""
@@ -341,6 +391,7 @@ class WarpReplayRuntime:
     def reset_from_mujoco(self) -> None:
         """Reset Warp-side solver state and reload the current MuJoCo state."""
         self._mjw.reset_data(self.m_warp, self.d_warp)
+        self._static_body_pose = None
         self.sync_from_mujoco()
 
     def forward(self) -> None:
