@@ -11,7 +11,8 @@ versioned protocol.
 
 - Refresh fixed-body geometry in MJWarp after randomization. Live cameras use
   the randomized pose, and parallel worlds use their own pose for collisions.
-  Task and scoring rules stay on the 3.2 protocol.
+  A provider built after randomization keeps the geometry it uploaded until
+  a body pose changes. Task and scoring rules stay on the 3.2 protocol.
 
 ## 3.2.0
 
