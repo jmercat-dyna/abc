@@ -13,6 +13,14 @@ versioned protocol.
   the ABC conveyor training demonstrations. Under the same seed the belt
   moves in the same direction at half the previous speed. Object choices,
   spawn poses and scoring are unchanged.
+- Give the sweep tabletop a finite collision surface matching its visible
+  footprint and top height. Loose objects outside the box can fall or
+  collide with the other scene geometry.
+- Disable multicontact CCD in the sweep scene. On MuJoCo 3.15, 13 of 30
+  training demonstrations reintegrated successfully with the finite table
+  and this contact setting, compared with one using the finite table alone.
+- Increase ball-tray sliding friction from 0.08 to 0.20. Rolling and
+  torsional friction, perturbations, the countdown, and scoring are unchanged.
 
 ## 3.2.0
 
