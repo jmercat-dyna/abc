@@ -55,7 +55,7 @@ _CONVEYOR_X_JITTER_M = (-0.025, 0.025)
 _CONVEYOR_Y_JITTER_M = (-0.005, 0.005)
 _CONVEYOR_BELT_TOP_Z = 0.805 + 0.018
 _CONVEYOR_OBJECT_SPAWN_CLEARANCE_M = 0.0005
-_CONVEYOR_BELT_SPEED_RANGE_M_S = (0.10, 0.20)
+_CONVEYOR_BELT_SPEED_RANGE_M_S = (0.05, 0.10)
 
 
 def _conveyor_pick_collision_bottom_z(variant_dir: _Path) -> float:

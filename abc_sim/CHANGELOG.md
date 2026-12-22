@@ -7,6 +7,13 @@ for fixes that preserve protocol semantics. Record this value as `sim_version`
 in eval artifacts. Historical unversioned runs must not be mixed with a
 versioned protocol.
 
+## 3.3.0
+
+- Sample conveyor belt speeds from 0.05–0.10 m/s, the range recorded in
+  the ABC conveyor training demonstrations. Under the same seed the belt
+  moves in the same direction at half the previous speed. Object choices,
+  spawn poses and scoring are unchanged.
+
 ## 3.2.0
 
 - Spread each mug's 0.05 kg over all of its visual meshes at one density.
