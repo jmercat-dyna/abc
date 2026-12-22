@@ -7,6 +7,12 @@ for fixes that preserve protocol semantics. Record this value as `sim_version`
 in eval artifacts. Historical unversioned runs must not be mixed with a
 versioned protocol.
 
+## 3.2.1
+
+- Refresh fixed-body geometry in MJWarp after randomization. Live cameras use
+  the randomized pose, and parallel worlds use their own pose for collisions.
+  Task and scoring rules stay on the 3.2 protocol.
+
 ## 3.2.0
 
 - Spread each mug's 0.05 kg over all of its visual meshes at one density.
