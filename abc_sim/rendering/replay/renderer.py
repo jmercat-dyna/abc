@@ -129,7 +129,12 @@ class WarpReplayRuntime:
         self._static_geoms = np.flatnonzero(static_body[mjm.geom_bodyid])
         self._static_geom_pos = np.asarray(mjm.geom_pos[self._static_geoms], dtype=np.float32)
         self._static_geom_mat = _quat_to_mat(mjm.geom_quat[self._static_geoms])
-        self._static_body_pose: np.ndarray | None = None
+        # put_data already placed static geoms from this model. Keep those
+        # transforms until a synced pose changes, including on the first frame.
+        initial_pose = np.concatenate(
+            [mjm.body_pos[self._static_bodies], mjm.body_quat[self._static_bodies]], axis=-1
+        ).astype(np.float32)
+        self._static_body_pose: np.ndarray | None = np.repeat(initial_pose[None], nworld, axis=0)
         self._step_graphs: dict[int, object] = {}
         self._closed = False
 

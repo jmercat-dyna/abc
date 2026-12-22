@@ -78,7 +78,15 @@ def test_live_camera_follows_randomized_fixed_body():
                 camera_names=tuple(env.camera_names),
             )
             try:
+                # Existing consumers rebuild the provider after reset. The first
+                # frame must keep the exact static transforms uploaded at creation.
+                static = np.flatnonzero(env.model.body_weldid[env.model.geom_bodyid] == 0)
+                data = fresh._runtime.d_warp
+                initial_xpos = data.geom_xpos.numpy()[0, static]
+                initial_xmat = data.geom_xmat.numpy()[0, static]
                 expected = fresh.initial_frames()
+                np.testing.assert_array_equal(data.geom_xpos.numpy()[0, static], initial_xpos)
+                np.testing.assert_array_equal(data.geom_xmat.numpy()[0, static], initial_xmat)
             finally:
                 fresh.close()
             for name, image in expected.items():
