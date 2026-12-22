@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import mujoco
 import numpy as np
 
 from abc_sim.task_eval.base import TaskEvalResult
 from abc_sim.task_specs import SimTaskSpec
+
+if TYPE_CHECKING:
+    from abc_sim.task_runtime.sweep import SweepRuntime
 
 
 def _quat_to_rotmat_batch(quat_batch: np.ndarray) -> np.ndarray:
@@ -49,6 +52,7 @@ class SweepAwayEvaluator:
         bin_height_margin_m: float = 0.005,
     ) -> None:
         self.model = model
+        self._runtime: SweepRuntime | None = None
         self.spec = spec
         self.table_bounds = self._resolve_table_bounds(model, table_bounds)
         self.active_z_min = float(active_z_min)
@@ -63,6 +67,9 @@ class SweepAwayEvaluator:
         self._fixed_active_trash_mask = False
         self._max_scraps_in_bin = np.zeros((1,), dtype=np.int32)
         self._ever_success = np.zeros((1,), dtype=bool)
+
+    def bind_runtime(self, runtime: SweepRuntime) -> None:
+        self._runtime = runtime
 
     def reset(self, *, nworld: int = 1) -> None:
         self._nworld = int(nworld)
@@ -245,6 +252,11 @@ class SweepAwayEvaluator:
         denom = np.maximum(active_count, 1).astype(np.float32)
         reward = np.where(active_count > 0, num_scraps_in_bin.astype(np.float32) / denom, 0.0)
         success = (active_count > 0) & (num_scraps_in_bin == active_count)
+        directly_grasped = bool(self._runtime and self._runtime.grasped_scraps)
+        if directly_grasped:
+            success[:] = False
+            reward[:] = 0.0
+            self._ever_success[:] = False
         self._max_scraps_in_bin = np.maximum(self._max_scraps_in_bin, num_scraps_in_bin)
         self._ever_success |= success
 
@@ -284,4 +296,8 @@ class SweepAwayEvaluator:
             "bin_bottom_y": self._bin_bottom_y,
             "bin_top_y": self._bin_top_y,
         }
+        if self._runtime is not None:
+            metrics["directly_grasped_scraps"] = [sorted(self._runtime.grasped_scraps)] * self._nworld
+        if directly_grasped:
+            metrics["ever_failed"] = np.ones_like(success)
         return TaskEvalResult(reward=reward, success=success, metrics=metrics)

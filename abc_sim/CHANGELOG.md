@@ -19,6 +19,7 @@ versioned protocol.
 - Disable multicontact CCD in the sweep scene. On MuJoCo 3.15, 13 of 30
   training demonstrations reintegrated successfully with the finite table
   and this contact setting, compared with one using the finite table alone.
+- Disqualify sweep episodes when both fingers of one gripper sustain direct contact with an active paper scrap. Brush and dustpan contact remain allowed.
 - Increase ball-tray sliding friction from 0.08 to 0.20. Rolling and
   torsional friction, perturbations, the countdown, and scoring are unchanged.
 
