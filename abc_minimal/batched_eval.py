@@ -85,6 +85,7 @@ def over(result: TaskEvalResult | None, num_worlds: int) -> np.ndarray:
     elif result.metrics.get("success_semantics") in {
         "held_countdown_complete",
         "latched_success_until_unpicked_object_lost",
+        "latched_success_until_terminal_failure",
         "placed_target_settle_until_terminal_failure",
     }:
         flags = np.logical_or(

@@ -8,7 +8,6 @@ from typing import Any
 import mujoco
 import numpy as np
 
-
 # Ignore brief contact as a hand passes a scrap. The window is shorter than one
 # control frame, so inspect physics steps rather than sampled observations.
 _PINCH_DURATION_S = 0.010
@@ -53,16 +52,19 @@ class SweepRuntime:
         pass
 
     def after_step(self, model: mujoco.MjModel, data: mujoco.MjData) -> None:
+        contacts = data.contact
+        self.track_contacts(data.time, contacts.geom, contacts.efc_address >= 0)
+
+    def track_contacts(
+        self, time_s: float, geom_pairs: np.ndarray, active: np.ndarray
+    ) -> None:
+        """Record one physics step from MuJoCo or MJWarp contact arrays."""
         if self.grasped_scraps:
             return
-        contacts = data.contact
         masks: dict[str, int] = {}
-        for scrap_geoms, other_geoms in (
-            (contacts.geom1, contacts.geom2),
-            (contacts.geom2, contacts.geom1),
-        ):
+        for scrap_geoms, other_geoms in (geom_pairs.T, geom_pairs.T[::-1]):
             candidates = np.flatnonzero(
-                (contacts.efc_address >= 0)
+                active
                 & (other_geoms >= 0)
                 & (self._finger_by_geom[other_geoms] != 0)
             )
@@ -71,7 +73,7 @@ class SweepRuntime:
                 if scrap is not None:
                     masks[scrap] = masks.get(scrap, 0) | int(self._finger_by_geom[other_geoms[index]])
 
-        now = float(data.time)
+        now = float(time_s)
         self._pinch_started = {
             (scrap, pair): self._pinch_started.get((scrap, pair), now)
             for scrap, mask in masks.items()

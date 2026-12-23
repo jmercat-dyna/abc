@@ -3,9 +3,13 @@
 from types import SimpleNamespace
 
 import mujoco
+import numpy as np
 import pytest
+import warp as wp
 
+from abc_minimal.batched_eval import over
 from abc_sim import make_task_evaluator, make_task_runtime
+from abc_sim.batched_env import BatchedWarpYAMEnv
 
 
 @pytest.fixture
@@ -84,3 +88,62 @@ def test_contact_with_an_inactive_scrap_does_not_disqualify(sweep):
     runtime.after_reset(model, data, randomization=SimpleNamespace(metadata={"trash_joints": []}))
     contact_for(sweep, 0, 0, 8)
     assert not runtime.grasped_scraps
+
+
+def test_batched_sweep_disqualifies_only_the_world_that_pinched(sweep):
+    model, data, runtime, evaluator = sweep
+    batch = BatchedWarpYAMEnv(
+        SimpleNamespace(
+            _task="sweep",
+            _task_runtime=runtime,
+            model=model,
+            data=data,
+            camera_names=[],
+            _control_decimation=17,
+            prompt="Sweep the scraps",
+        ),
+        num_worlds=3,
+        camera_height=1,
+        camera_width=1,
+    )
+    batch.randomization = [
+        SimpleNamespace(metadata={"trash_joints": ["trash_1_jnt"]}),
+        SimpleNamespace(metadata={"trash_joints": ["trash_1_jnt"]}),
+        SimpleNamespace(metadata={"trash_joints": []}),
+    ]
+    evaluator.reset(nworld=3)
+    active_joints = [["trash_1_jnt"], ["trash_1_jnt"], []]
+    evaluator.set_active_trash_joints(active_joints)
+    batch._reset_sweep_runtimes(evaluator)
+
+    mujoco.mj_forward(model, data)
+    assert data.ncon == 2
+    geoms = data.contact.geom.copy()
+    warp_data = SimpleNamespace(
+        contact=SimpleNamespace(
+            geom=wp.array(np.tile(geoms, (3, 1)), dtype=wp.vec2i, device="cpu"),
+            worldid=wp.array([0, 0, 1, 1, 2, 2], dtype=int, device="cpu"),
+            efc_address=wp.array([[0], [1], [0], [-1], [0], [1]], dtype=int, device="cpu"),
+        ),
+    )
+    for index in range(9):
+        batch._sweep_step = index + 1
+        batch._track_sweep_contacts(warp_data, 0 if index == 3 else 6)
+    assert not batch._sweep_runtimes[0].grasped_scraps
+    batch._sweep_step += 1
+    batch._track_sweep_contacts(warp_data, 6)
+
+    data.qpos[:3] = [0.5, 0, 0]
+    result = evaluator.evaluate_qpos_batch(np.tile(data.qpos, (3, 1)))
+    assert result.success.tolist() == [False, True, False]
+    assert result.reward.tolist() == [0.0, 1.0, 0.0]
+    assert result.metrics["ever_failed"].tolist() == [True, False, False]
+    assert over(result, batch.num_worlds).tolist() == [True, True, False]
+    assert result.metrics["directly_grasped_scraps"] == [["trash_1_jnt"], [], []]
+
+    batch._reset_sweep_runtimes(evaluator)
+    evaluator.reset(nworld=3)
+    evaluator.set_active_trash_joints(active_joints)
+    result = evaluator.evaluate_qpos_batch(np.tile(data.qpos, (3, 1)))
+    assert result.success.tolist() == [True, True, False]
+    assert not result.metrics["ever_failed"].any()

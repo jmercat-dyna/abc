@@ -16,6 +16,8 @@ from abc_sim.rendering.replay.renderer import (
     WarpReplayRuntime,
 )
 from abc_sim.task_eval import TaskEvalResult, make_task_evaluator
+from abc_sim.task_eval.sweep import SweepAwayEvaluator
+from abc_sim.task_runtime.sweep import SweepRuntime
 
 # Compiled geometry every world in a batch must agree on.
 SHARED_MODEL_FIELDS = (
@@ -114,7 +116,8 @@ class BatchedWarpYAMEnv:
     ):
         if num_worlds < 1:
             raise ValueError(f"num_worlds must be >= 1, got {num_worlds}")
-        if base_env._task_runtime is not None:
+        task_runtime = base_env._task_runtime
+        if task_runtime is not None and not isinstance(task_runtime, SweepRuntime):
             raise NotImplementedError(
                 f"task {base_env._task!r} has a per-step task runtime, which is not batched"
             )
@@ -134,6 +137,8 @@ class BatchedWarpYAMEnv:
         self._runtime: WarpReplayRuntime | None = None
         self._renderer: RendererWrapper | None = None
         self._evaluator = None
+        self._sweep_runtimes: list[SweepRuntime] = []
+        self._sweep_step = 0
 
     @property
     def model(self) -> mujoco.MjModel:
@@ -190,6 +195,8 @@ class BatchedWarpYAMEnv:
             self._evaluator.reset(self.model, self.randomization)
             self.per_world_metric_keys = self._evaluator.per_world_keys(self.qpos)
         elif self._evaluator is not None:
+            if isinstance(self._evaluator, SweepAwayEvaluator):
+                self._evaluator.bind_runtimes([])
             self.per_world_metric_keys = self._probe_metric_keys()
             self._evaluator.reset(nworld=self.num_worlds)
             for method, key in (
@@ -200,7 +207,18 @@ class BatchedWarpYAMEnv:
                     getattr(self._evaluator, method)(
                         [state.metadata[key] for state in self.randomization]
                     )
+            if isinstance(self._evaluator, SweepAwayEvaluator):
+                self._reset_sweep_runtimes(self._evaluator)
         return self.get_obs()
+
+    def _reset_sweep_runtimes(self, evaluator: SweepAwayEvaluator) -> None:
+        self._sweep_runtimes = [SweepRuntime() for _ in self.randomization]
+        self._sweep_step = 0
+        for runtime, randomization in zip(self._sweep_runtimes, self.randomization):
+            runtime.bind(self.model, self.base_env.data)
+            runtime.after_reset(self.model, self.base_env.data, randomization=randomization)
+        evaluator.bind_runtimes(self._sweep_runtimes)
+        self.per_world_metric_keys.update(("directly_grasped_scraps", "ever_failed"))
 
     def _snapshot(self) -> dict[str, Any]:
         model, data = self.base_env.model, self.base_env.data
@@ -286,14 +304,37 @@ class BatchedWarpYAMEnv:
         ctrl = np.zeros((self.num_worlds, self.model.nu), dtype=np.float32)
         ctrl[:, self.base_env._ctrl_indices] = scaled
         self._runtime.set_ctrl_batch(ctrl)
-        self._runtime.step(nstep=self.control_decimation)
         data = self._runtime.d_warp
+        if self._sweep_runtimes:
+            for _ in range(self.control_decimation):
+                self._runtime.step()
+                self._sweep_step += 1
+                self._track_sweep_contacts(data, self._contact_count(data))
+        else:
+            self._runtime.step(nstep=self.control_decimation)
+            self._contact_count(data)
         self.qpos = data.qpos.numpy()
-        if int(data.nacon.numpy()[0]) >= data.naconmax:
+        return self.evaluate()
+
+    @staticmethod
+    def _contact_count(data: Any) -> int:
+        count = int(data.nacon.numpy()[0])
+        if count >= data.naconmax:
             raise RuntimeError(
                 "MJWarp contact buffer overflowed; raise nconmax in BatchedWarpYAMEnv"
             )
-        return self.evaluate()
+        return count
+
+    def _track_sweep_contacts(self, data: Any, count: int) -> None:
+        contacts = data.contact
+        world_ids = contacts.worldid[:count].numpy()
+        geom_pairs = contacts.geom[:count].numpy()
+        active = contacts.efc_address[:count].numpy()[:, 0] >= 0
+        time_s = self._sweep_step * self.model.opt.timestep
+        for world_id, runtime in enumerate(self._sweep_runtimes):
+            # An empty selection clears a pinch interrupted between substeps.
+            in_world = world_ids == world_id
+            runtime.track_contacts(time_s, geom_pairs[in_world], active[in_world])
 
     def evaluate(self) -> TaskEvalResult | None:
         if self._evaluator is None:
