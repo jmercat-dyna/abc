@@ -13,8 +13,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import mujoco
+import numpy as np
 import torch
 
 from abc_minimal.config import (
@@ -243,6 +243,7 @@ def rollout_over(task_eval: dict[str, Any]) -> bool:
     if task_eval.get("success_semantics") in {
         "held_countdown_complete",
         "latched_success_until_unpicked_object_lost",
+        "latched_success_until_terminal_failure",
         "placed_target_settle_until_terminal_failure",
     }:
         return bool(task_eval["ever_success"] or task_eval.get("ever_failed", False))
