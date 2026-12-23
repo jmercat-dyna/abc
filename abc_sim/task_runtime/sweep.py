@@ -8,9 +8,8 @@ from typing import Any
 import mujoco
 import numpy as np
 
-# Ignore brief contact as a hand passes a scrap. The window is shorter than one
-# control frame, so inspect physics steps rather than sampled observations.
-_PINCH_DURATION_S = 0.010
+# Inspect physics steps so a break in contact between control frames resets the timer.
+_PINCH_DURATION_S = 0.100
 
 
 class SweepRuntime:

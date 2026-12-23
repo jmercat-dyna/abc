@@ -64,7 +64,7 @@ def in_bin(sweep):
 def test_direct_pinch_overrides_bin_success_and_resets(sweep):
     model, data, runtime, evaluator = sweep
     assert in_bin(sweep)["success"]
-    contact_for(sweep, 0, 0, 7)
+    contact_for(sweep, 0, 0, 51)
     result = in_bin(sweep)
     assert result["num_scraps_in_bin"] == 1
     assert result["ever_failed"]
@@ -77,7 +77,7 @@ def test_direct_pinch_overrides_bin_success_and_resets(sweep):
     assert in_bin(sweep)["success"]
 
 
-@pytest.mark.parametrize("x,y,steps", [(0, 0, 3), (-.018, .01, 7), (0, .215, 7)])
+@pytest.mark.parametrize("x,y,steps", [(0, 0, 50), (-.018, .01, 60), (0, .215, 60)])
 def test_brief_pinch_single_finger_and_brush_contacts_allow_success(sweep, x, y, steps):
     contact_for(sweep, x, y, steps)
     assert in_bin(sweep)["success"]
@@ -86,7 +86,7 @@ def test_brief_pinch_single_finger_and_brush_contacts_allow_success(sweep, x, y,
 def test_contact_with_an_inactive_scrap_does_not_disqualify(sweep):
     model, data, runtime, _ = sweep
     runtime.after_reset(model, data, randomization=SimpleNamespace(metadata={"trash_joints": []}))
-    contact_for(sweep, 0, 0, 8)
+    contact_for(sweep, 0, 0, 60)
     assert not runtime.grasped_scraps
 
 
@@ -126,9 +126,9 @@ def test_batched_sweep_disqualifies_only_the_world_that_pinched(sweep):
             efc_address=wp.array([[0], [1], [0], [-1], [0], [1]], dtype=int, device="cpu"),
         ),
     )
-    for index in range(9):
+    for index in range(65):
         batch._sweep_step = index + 1
-        batch._track_sweep_contacts(warp_data, 0 if index == 3 else 6)
+        batch._track_sweep_contacts(warp_data, 0 if index == 14 else 6)
     assert not batch._sweep_runtimes[0].grasped_scraps
     batch._sweep_step += 1
     batch._track_sweep_contacts(warp_data, 6)
