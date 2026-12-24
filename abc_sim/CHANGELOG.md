@@ -24,6 +24,18 @@ versioned protocol.
   contact remain allowed.
 - Increase ball-tray sliding friction from 0.08 to 0.20. Rolling and
   torsional friction, perturbations, the countdown, and scoring are unchanged.
+- `sort_lego_blocks`: a block counts as sorted when its centre is anywhere
+  inside its own bin: inside the inner faces of the walls and no higher than
+  the rim. The inside is measured from each bin's collision geometry in the
+  compiled model, so it follows the bin style and scale. The old goal box
+  (half-size 54 x 50 mm before scaling) stopped about 1 cm short of the
+  walls, so a block standing on edge against a wall was not counted. In 460
+  saved 3.2.0 episodes, 102 such blocks are now counted, 75 of 117 failed
+  episodes become successes, and every previous success stays a success. The
+  new inside contains the old box, so nothing the old rule counted is lost.
+  Blocks on a rim, leaning on a bin's outside, above the rim or in another
+  colour's bin still do not count. Spawn layouts, physics and the time limit
+  are unchanged.
 
 ## 3.2.1
 
